@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__CODE_LENS_TITLE__ · code-lens</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --panel: #ffffff;
+    --ink: #1f1f22;
+    --muted: #6b6a70;
+    --line: #e2e0da;
+    --soft: #f0eee9;
+    --hl: #fff0b3;
+    --pin: #ffd95e;
+    --accumulate: #2b67c9;
+    --count: #7a49c0;
+    --filter: #1c8551;
+    --search: #bd5f10;
+    --exists: #b03f2a;
+    --mono: "D2Coding", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; grid-template-rows: auto 1fr;
+    background: var(--bg); color: var(--ink);
+    font: 14px/1.6 system-ui, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  }
+  code { font-family: var(--mono); font-size: .92em; background: var(--soft); padding: 0 4px; border-radius: 4px; }
+  button { font: inherit; color: inherit; }
+
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
+    padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: -.01em; }
+  header .file { font-family: var(--mono); color: var(--muted); font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 12px; color: var(--muted); }
+
+  main { display: grid; grid-template-columns: 220px minmax(0, 1.15fr) minmax(0, 1fr); min-height: 0; }
+  main > * { min-height: 0; overflow: auto; }
+
+  /* 함수 목록 */
+  nav { padding: 12px 8px; border-right: 1px solid var(--line); }
+  .pane-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 10px 8px; }
+  nav button {
+    display: block; width: 100%; text-align: left; border: 0; background: none;
+    padding: 6px 10px; border-radius: 6px; cursor: pointer;
+  }
+  nav button:hover { background: var(--soft); }
+  nav button[aria-current="true"] { background: var(--ink); color: #fff; }
+  nav .fname { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+  .dots { display: flex; gap: 4px; margin-top: 2px; min-height: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+
+  /* 가운데: 추상화 단계 */
+  #lens { padding: 0 22px 48px; }
+  .tabs {
+    position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 12px 0 10px; background: var(--bg);
+  }
+  .tabs button {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 999px;
+    padding: 3px 12px; cursor: pointer; font-size: 13px;
+  }
+  .tabs button b { font-weight: 600; margin-right: 4px; color: var(--muted); }
+  .tabs button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .tabs button[aria-selected="true"] b { color: #c9c8c4; }
+  .tabs .hint { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .lead { color: var(--muted); margin: 4px 0 12px; }
+  .empty { color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: 8px; padding: 14px 16px; }
+  h2.sig { font-family: var(--mono); font-size: 18px; margin: 6px 0 14px; }
+  section.block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 0 0 12px; }
+  section.block h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
+  .sentence { margin: 6px 0; }
+  dl.facts { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0; }
+  dl.facts dt { color: var(--muted); }
+  dl.facts dd { margin: 0; }
+  .link { border: 0; background: none; padding: 0; cursor: pointer; }
+  .link code { color: var(--accumulate); text-decoration: underline; text-underline-offset: 2px; }
+
+  /* 출처 표시 */
+  .src { display: inline-block; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+  .src-ast { background: #e5ecf8; color: #26497f; }
+  .src-rule { background: var(--panel); color: #55545a; box-shadow: inset 0 0 0 1px #cfcdc6; }
+  .src-docstring { background: #f3ebdc; color: #745417; }
+  .src-ai { background: var(--panel); color: #9a5600; outline: 1px dashed #d9993a; outline-offset: -1px; }
+  .ai-slot { color: var(--muted); font-size: 13px; margin: 10px 0 2px; }
+
+  /* L1 함수 관계 */
+  .fnrow { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; }
+  .fnrow.current { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .fnrow .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .rel { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  /* L2 의미 패턴 */
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c);
+    border-radius: 8px; padding: 12px 16px; margin: 0 0 12px;
+  }
+  .card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pname { font-weight: 700; color: var(--c); font-size: 15px; }
+  .form { font-size: 12px; color: var(--muted); }
+  .pipeline { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 10px 0 8px; }
+  .step { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px 5px; }
+  .step .role { display: block; font-size: 11px; color: var(--muted); }
+  .step code { background: none; padding: 0; font-size: 13px; }
+  .step .note { display: block; font-size: 11.5px; color: var(--muted); }
+  .step .note code { font-size: 11.5px; }
+  .arrow { align-self: center; color: #aaa9a3; }
+
+  /* L3 실행 구조 */
+  .tree { list-style: none; margin: 0; padding: 0; }
+  .tree .tree { margin-left: 12px; padding-left: 12px; border-left: 2px solid var(--line); }
+  .node { display: flex; gap: 8px; align-items: baseline; padding: 2px 6px; border-radius: 5px; }
+  .node .kind { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: 4px; background: var(--soft); color: var(--muted); }
+  .k-loop .kind, .k-while .kind { background: #e4ecfa; color: #2a58a6; }
+  .k-if .kind, .k-match .kind { background: #fbeed8; color: #8f5400; }
+  .k-return .kind { background: #e1f2e8; color: #1a6b43; }
+  .k-raise .kind, .k-try .kind { background: #f9e3df; color: #9c3326; }
+  .blabel { display: inline-block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 4px 0 2px 6px; padding: 0 4px; border-radius: 4px; }
+
+  /* 오른쪽: 원본 코드 */
+  #code { position: relative; background: var(--panel); border-left: 1px solid var(--line); font-family: var(--mono); font-size: 13px; }
+  #code .pane-title { position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 14px 8px; background: var(--panel); font-family: system-ui, "Malgun Gothic", sans-serif; }
+  .ln { display: flex; white-space: pre; cursor: pointer; line-height: 1.65; }
+  .ln .no { flex: none; width: 46px; padding-right: 12px; text-align: right; color: #b4b2ab; user-select: none; }
+  .ln.out { opacity: .32; }
+  .ln.hl { background: var(--hl); opacity: 1; }
+  .ln.pin { background: var(--pin); opacity: 1; }
+
+  /* 연결 표시 */
+  #lens [data-lines] { cursor: pointer; }
+  #lens [data-lines].hover { background: var(--hl); }
+  #lens [data-lines].pinned { background: var(--pin); }
+  #lens .hit { outline: 2px solid var(--pin); outline-offset: 2px; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto auto auto; overflow: auto; }
+    main > * { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>code-lens</h1>
+  <span class="file" id="file"></span>
+  <div class="legend" id="legend"></div>
+</header>
+<main>
+  <nav>
+    <p class="pane-title">함수</p>
+    <div id="functions"></div>
+  </nav>
+  <section id="lens">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div id="view"></div>
+  </section>
+  <section id="code">
+    <p class="pane-title">L4 원본 코드 · 줄을 누르면 해당 설명을 표시</p>
+    <div id="code-lines"></div>
+  </section>
+</main>
+
+<script id="data" type="application/json">__CODE_LENS_DATA__</script>
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById('data').textContent);
+  const fns = data.functions;
+
+  const LEVELS = [
+    ['L0', '목적'],
+    ['L1', '구조'],
+    ['L2', '의미 패턴'],
+    ['L3', '실행 구조'],
+  ];
+  const SOURCES = {
+    ast: ['코드 분석', '코드 구조에서 기계적으로 확인한 사실'],
+    rule: ['규칙 문장', '확인한 사실을 정해진 문장 틀에 넣어 만든 설명'],
+    docstring: ['작성자 주석', '코드 작성자가 쓴 설명. 실제 동작과 맞는지는 검증하지 않음'],
+    ai: ['AI 추론', 'AI가 문맥으로 추론한 의미. 틀릴 수 있으니 원본과 대조 필요'],
+  };
+
+  const state = { fn: 0, level: 2, pinned: null };
+
+  // ---------------------------------------------------------------- 도구
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rich = s => esc(s).replace(/`([^`]*)`/g, '<code>$1</code>');
+  const badge = s => `<span class="src src-${s}" title="${esc(SOURCES[s][1])}">${SOURCES[s][0]}</span>`;
+  const at = lines => (lines ? ` data-lines="${lines[0]}-${lines[1]}"` : '');
+  const range = attr => attr.split('-').map(Number);
+  const dots = f => `<span class="dots">${f.patterns.map(p =>
+    `<span class="dot" style="--c: var(--${p.kind})" title="${esc(p.name)}"></span>`).join('')}</span>`;
+  const fnLink = name => `<button class="link" data-goto="${esc(name)}"><code>${esc(name)}</code></button>`;
+
+  // ---------------------------------------------------------------- 고정 영역
+  $('file').textContent = data.file;
+  $('legend').innerHTML = Object.keys(SOURCES).map(k =>
+    `<span>${badge(k)} ${esc(SOURCES[k][1].split('.')[0])}${k === 'ai' ? ' (아직 연결 안 됨)' : ''}</span>`).join('');
+  $('code-lines').innerHTML = data.lines.map((t, i) =>
+    `<div class="ln" data-line="${i + 1}"><span class="no">${i + 1}</span><span>${esc(t) || ' '}</span></div>`).join('');
+  const codeLines = [...document.querySelectorAll('.ln')];
+
+  // ---------------------------------------------------------------- 단계별 화면
+  function viewPurpose(f) {
+    const sentences = f.purpose.length
+      ? f.purpose.map(p => `<p class="sentence"${at(p.lines)}>${badge(p.source)} ${rich(p.text)}</p>`).join('')
+      : '<p class="empty">아는 의미 패턴을 찾지 못해 목적 문장을 만들지 못했습니다. L3 실행 구조에서 흐름을 확인하세요.</p>';
+    const returns = f.returns.length
+      ? f.returns.map(r => `<span${at(r.lines)}>${r.code ? `<code>${esc(r.code)}</code>` : '값 없음'}</span>`).join(', ')
+      : '없음 (끝까지 실행하면 <code>None</code>)';
+    const facts = [
+      ['입력', f.params.length ? f.params.map(p => `<code>${esc(p)}</code>`).join(', ') : '없음'],
+      ['반환', returns],
+      ['부르는 함수', f.calls.length ? f.calls.map(fnLink).join(', ') : '없음 (이 파일 안 기준)'],
+      ['불리는 곳', f.called_by.length ? f.called_by.map(fnLink).join(', ') : '없음 (이 파일 안 기준)'],
+      ['의미 패턴', f.patterns.length ? f.patterns.map(p => esc(p.name)).join(', ') : '찾지 못함'],
+    ];
+    return `<h2 class="sig">${esc(f.name)}(${esc(f.params.join(', '))})</h2>
+      <section class="block"><h3>이 함수가 하는 일</h3>${sentences}
+        <p class="ai-slot">${badge('ai')} 아직 연결하지 않았습니다. 연결하면 AI가 추론한 의미가 이 자리에 따로 표시됩니다.</p>
+      </section>
+      <section class="block"><h3>확인된 사실 ${badge('ast')}</h3>
+        <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      </section>`;
+  }
+
+  function viewRelations() {
+    return `<p class="lead">이 파일의 함수 ${fns.length}개와 서로 부르는 관계입니다. ${badge('ast')}</p>` +
+      fns.map((f, i) => `<div class="fnrow${i === state.fn ? ' current' : ''}"${at(f.lines)}>
+        <div class="head">${fnLink(f.name)}${dots(f)}</div>
+        <div class="rel">${f.purpose[0] ? rich(f.purpose[0].text) : '의미 패턴을 찾지 못함'}</div>
+        ${f.calls.length ? `<div class="rel">→ 부르는 함수: ${f.calls.map(fnLink).join(', ')}</div>` : ''}
+        ${f.called_by.length ? `<div class="rel">← 불리는 곳: ${f.called_by.map(fnLink).join(', ')}</div>` : ''}
+      </div>`).join('');
+  }
+
+  function viewPatterns(f) {
+    if (!f.patterns.length) {
+      return '<p class="empty">이 함수에서 아는 의미 패턴(누적·카운팅·필터·검색·존재 확인)을 찾지 못했습니다. L3 실행 구조에서 흐름을 확인하세요.</p>';
+    }
+    return `<p class="lead">코드 구조에서 찾은 의미 패턴 ${f.patterns.length}개입니다. 단계에 마우스를 올리면 오른쪽 코드에 해당 줄이 표시됩니다.</p>` +
+      f.patterns.map(p => `<article class="card" style="--c: var(--${p.kind})"${at(p.lines)}>
+        <div class="card-head"><span class="pname">${esc(p.name)}</span><span class="form">${esc(p.form_label)}</span>${badge(p.source)}</div>
+        <div class="pipeline">${p.steps.map(s => `<div class="step"${at(s.lines)}>
+          <span class="role">${esc(s.label)}</span>${s.code != null ? `<code>${esc(s.code)}</code>` : ''}${s.note ? `<span class="note">${rich(s.note)}</span>` : ''}
+        </div>`).join('<span class="arrow">→</span>')}</div>
+        <p class="sentence">${badge(p.summary.source)} ${rich(p.summary.text)}</p>
+      </article>`).join('');
+  }
+
+  function tree(nodes) {
+    if (!nodes.length) return '';
+    return `<ul class="tree">${nodes.map(n => `<li>
+      <div class="node k-${n.type}"${at(n.lines)}><span class="kind">${esc(n.label)}</span><span>${rich(n.text)}</span></div>
+      ${(n.blocks || []).map(b => (b.label ? `<div class="blabel"${at(b.lines)}>${rich(b.label)}</div>` : '') + tree(b.nodes)).join('')}
+    </li>`).join('')}</ul>`;
+  }
+
+  function viewFlow(f) {
+    return `<p class="lead">문장이 실행되는 순서와 갈림길입니다. ${badge('ast')}</p>` +
+      (f.structure.length ? tree(f.structure) : '<p class="empty">본문이 비어 있습니다.</p>');
+  }
+
+  // ---------------------------------------------------------------- 그리기
+  function render(scrollCode) {
+    const f = fns[state.fn];
+    $('functions').innerHTML = fns.map((g, i) =>
+      `<button data-fn="${i}" aria-current="${i === state.fn}"><span class="fname">${esc(g.name)}</span>${dots(g)}</button>`).join('');
+    $('tabs').innerHTML = LEVELS.map(([id, name], i) =>
+      `<button role="tab" data-level="${i}" aria-selected="${i === state.level}" title="숫자 키 ${i}"><b>${id}</b>${name}</button>`).join('') +
+      '<span class="hint">숫자 키 0–3으로 단계 이동</span>';
+    if (!f) {
+      $('view').innerHTML = '<p class="empty">이 파일에는 함수가 없습니다.</p>';
+      return;
+    }
+    $('view').innerHTML = [viewPurpose, viewRelations, viewPatterns, viewFlow][state.level](f);
+    document.querySelector('.fnrow.current')?.scrollIntoView({ block: 'nearest' });
+    state.pinned = null;
+    mark('pin', null);
+    codeLines.forEach(el => {
+      const n = +el.dataset.line;
+      el.classList.toggle('out', n < f.lines[0] || n > f.lines[1]);
+    });
+    if (scrollCode) scrollToLine(f.lines[0], 'start');
+    history.replaceState(null, '', `#fn=${encodeURIComponent(f.name)}&level=${state.level}`);
+  }
+
+  function mark(cls, lines) {
+    codeLines.forEach(el => {
+      const n = +el.dataset.line;
+      el.classList.toggle(cls, !!lines && n >= lines[0] && n <= lines[1]);
+    });
+  }
+
+  let ready = false; // 처음 열 때는 애니메이션 없이 바로 이동
+  function scrollToLine(n, block = 'nearest') {
+    const el = codeLines[n - 1];
+    if (!el) return;
+    const behavior = ready ? 'smooth' : 'auto';
+    if (block === 'start') $('code').scrollTo({ top: Math.max(0, el.offsetTop - 48), behavior });
+    else el.scrollIntoView({ block: 'nearest', behavior });
+  }
+
+  function select(i, scrollCode = true) {
+    state.fn = i;
+    render(scrollCode);
+  }
+
+  // ---------------------------------------------------------------- 상호작용
+  let hovered = null;
+  $('lens').addEventListener('mouseover', e => {
+    const el = e.target.closest('[data-lines]');
+    if (el === hovered) return;
+    hovered?.classList.remove('hover');
+    hovered = el;
+    el?.classList.add('hover');
+    mark('hl', el ? range(el.dataset.lines) : null);
+  });
+  $('lens').addEventListener('mouseleave', () => {
+    hovered?.classList.remove('hover');
+    hovered = null;
+    mark('hl', null);
+  });
+
+  document.addEventListener('click', e => {
+    const fnButton = e.target.closest('[data-fn]');
+    if (fnButton) return select(+fnButton.dataset.fn);
+    const goto = e.target.closest('[data-goto]');
+    if (goto) return select(fns.findIndex(f => f.name === goto.dataset.goto));
+    const tab = e.target.closest('[data-level]');
+    if (tab) { state.level = +tab.dataset.level; return render(false); }
+
+    const linked = e.target.closest('#lens [data-lines]');
+    if (linked) {
+      document.querySelectorAll('#lens .pinned').forEach(el => el.classList.remove('pinned'));
+      if (state.pinned === linked) { state.pinned = null; return mark('pin', null); }
+      state.pinned = linked;
+      linked.classList.add('pinned');
+      const lines = range(linked.dataset.lines);
+      mark('pin', lines);
+      return scrollToLine(lines[0]);
+    }
+
+    const line = e.target.closest('.ln');
+    if (line) showMeaningOf(+line.dataset.line);
+  });
+
+  // 코드 줄 → 그 줄을 가장 좁게 감싸는 설명들
+  function showMeaningOf(n) {
+    document.querySelectorAll('#lens .hit').forEach(el => el.classList.remove('hit'));
+    const owner = fns.findIndex(f => n >= f.lines[0] && n <= f.lines[1]);
+    if (owner === -1) return;
+    if (owner !== state.fn) select(owner, false);
+    const candidates = [...document.querySelectorAll('#lens [data-lines]')]
+      .map(el => [el, range(el.dataset.lines)])
+      .filter(([, [a, b]]) => n >= a && n <= b);
+    if (!candidates.length) return;
+    const narrowest = Math.min(...candidates.map(([, [a, b]]) => b - a));
+    const hits = candidates.filter(([, [a, b]]) => b - a === narrowest).map(([el]) => el);
+    hits.forEach(el => el.classList.add('hit'));
+    hits[0].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    mark('pin', [n, n]);
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.target.closest('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (/^[0-3]$/.test(e.key)) { state.level = +e.key; render(false); }
+  });
+
+  // 주소의 #fn=이름&level=번호 로 바로 열기
+  const params = new URLSearchParams(location.hash.slice(1));
+  const start = fns.findIndex(f => f.name === params.get('fn'));
+  if (start >= 0) state.fn = start;
+  if (/^[0-3]$/.test(params.get('level') ?? '')) state.level = +params.get('level');
+  render(true);
+  ready = true;
+})();
+</script>
+</body>
+</html>

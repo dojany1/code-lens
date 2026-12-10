@@ -1,0 +1,16 @@
+[project]
+name = "code-lens"
+version = "0.1.0"
+description = "코드를 사람이 읽는 의미 단위로 보여 주는 실험"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
